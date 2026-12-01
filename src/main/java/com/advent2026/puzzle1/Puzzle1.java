@@ -5,6 +5,8 @@ import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
 import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 public class Puzzle1 extends BaseJ<ArrayList<Integer>, Integer, Integer> {
     public static void main(String[] args) {
@@ -47,16 +49,16 @@ public class Puzzle1 extends BaseJ<ArrayList<Integer>, Integer, Integer> {
     private static Integer multiplyTopNEntries(
         int n,
         List<Integer> data,
-        Comparator<Map.Entry<Integer, Integer>> compartor
+        Comparator<Map.Entry<Integer, Integer>> comparator
     ) {
+        // This was an AI suggestion, I like it, but I wouldn't have thought to use it, so commenting out
+//        Map<Integer, Integer> valueMap = data.stream()
+//            .collect(Collectors.groupingBy(Function.identity(), Collectors.summingInt(e -> 1)));
         HashMap<Integer, Integer> valueMap = new HashMap<>();
-        data.forEach(value -> {
-            valueMap.putIfAbsent(value, 0);
-            valueMap.put(value, valueMap.get(value) + 1);
-        });
+        data.forEach(value -> valueMap.put(value, valueMap.getOrDefault(value, 0) + 1));
 
         List<Map.Entry<Integer, Integer>> sortedEntries = new ArrayList<>(valueMap.entrySet());
-        sortedEntries.sort(compartor);
+        sortedEntries.sort(comparator);
         return sortedEntries.subList(0, n)
             .stream()
             .mapToInt(Map.Entry::getKey)
