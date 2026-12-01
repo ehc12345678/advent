@@ -33,8 +33,8 @@ class Puzzle8 : Base<Data, Solution?, Solution2?>() {
         val parts = line.split(" | ")
         data.add(
             Line(
-                parts[0].split(" ").map { it.toUpperCase() },
-                parts[1].split(" ").map { it.toUpperCase() }
+                parts[0].split(" ").map { it.uppercase() },
+                parts[1].split(" ").map { it.uppercase() }
             )
         )
     }

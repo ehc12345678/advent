@@ -35,7 +35,7 @@ class Puzzle8 {
 
     fun parseLine(line: String) : Instruction {
         val split = line.split(" ")
-        val type = InstructionType.valueOf(split[0].toUpperCase())
+        val type = InstructionType.valueOf(split[0].uppercase())
         val plus = split[1][0] == '+'
         var num = split[1].substring(1).toInt()
 

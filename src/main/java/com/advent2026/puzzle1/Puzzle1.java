@@ -1,18 +1,19 @@
 package com.advent2026.puzzle1;
 
 import com.advent2026.base.BaseJ;
+import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
-import java.util.ArrayList;
+import java.util.*;
 
 public class Puzzle1 extends BaseJ<ArrayList<Integer>, Integer, Integer> {
     public static void main(String[] args) {
         try {
             Puzzle1 puz = new Puzzle1();
-            Integer solution1 = puz.solvePuzzle("inputsTest.txt", new ArrayList<>());
+            Integer solution1 = puz.solvePuzzle("inputs.txt", new ArrayList<>());
             System.out.println("Solution1: " + solution1);
 
-            Integer solution2 = puz.solvePuzzle2("inputsTest.txt", new ArrayList<>());
+            Integer solution2 = puz.solvePuzzle2("inputs.txt", new ArrayList<>());
             System.out.println("Solution2: " + solution2);
         } catch (IOException e) {
             e.printStackTrace();
@@ -26,11 +27,39 @@ public class Puzzle1 extends BaseJ<ArrayList<Integer>, Integer, Integer> {
 
     @Override
     protected Integer computeSolution(ArrayList<Integer> data) {
-        return data.stream().reduce(Integer::sum).orElse(0);
+        return multiplyTopNEntries(
+            3,
+            data,
+            Comparator.comparingInt(Map.Entry<Integer, Integer>::getValue).reversed()
+        );
     }
 
     @Override
     protected Integer computeSolution2(ArrayList<Integer> data) {
-        return data.stream().reduce(Integer::sum).orElse(0);
+        return multiplyTopNEntries(
+            3,
+            data,
+            Comparator.comparingInt(Map.Entry::getValue)
+        );
+    }
+
+    @NotNull
+    private static Integer multiplyTopNEntries(
+        int n,
+        List<Integer> data,
+        Comparator<Map.Entry<Integer, Integer>> compartor
+    ) {
+        HashMap<Integer, Integer> valueMap = new HashMap<>();
+        data.forEach(value -> {
+            valueMap.putIfAbsent(value, 0);
+            valueMap.put(value, valueMap.get(value) + 1);
+        });
+
+        List<Map.Entry<Integer, Integer>> sortedEntries = new ArrayList<>(valueMap.entrySet());
+        sortedEntries.sort(compartor);
+        return sortedEntries.subList(0, n)
+            .stream()
+            .mapToInt(Map.Entry::getKey)
+            .reduce(1, (total, value) -> total * value);
     }
 }
