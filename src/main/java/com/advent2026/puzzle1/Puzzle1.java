@@ -5,8 +5,6 @@ import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
 import java.util.*;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 public class Puzzle1 extends BaseJ<ArrayList<Integer>, Integer, Integer> {
     public static void main(String[] args) {
