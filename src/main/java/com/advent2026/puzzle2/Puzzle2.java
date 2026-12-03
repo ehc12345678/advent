@@ -80,10 +80,6 @@ class Puzzle2 extends BaseJ<Data, Integer, Integer> {
         return distance;
     }
 
-    private static int getDelta(int nextPos, int pos) {
-        return nextPos > pos ? nextPos - pos : ROYGBV.length() - pos + nextPos;
-    }
-
     private int getCharDelta(char ch, int pos) {
         int nextPos = charToPosition(ch);
         return nextPos > pos ? nextPos - pos : ROYGBV.length() - pos + nextPos;
