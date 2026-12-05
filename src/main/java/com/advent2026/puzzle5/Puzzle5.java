@@ -45,28 +45,21 @@ class Puzzle5 extends BaseJ<Data, Long, Long> {
 
     @Override
     protected Long computeSolution(Data data) {
-        Set<Long> allValues = new HashSet<>();
-        allValues.add(0L);
-
-        for (var i = 0; i < 3; ++i) {
-            Set<Long> working = new HashSet<>(allValues);
-            for (var value : working) {
-                for (Instruction ins : data.instructions) {
-                    allValues.add(ins.apply(value));
-                }
-            }
-        }
-
-        return allValues.stream().reduce(Long::sum).orElse(0L);
+        return compare(data, 3);
     }
 
     @Override
     protected Long computeSolution2(Data data) {
+        return compare(data, Integer.MAX_VALUE);
+    }
+
+    private Long compare(Data data, int maxNumTimes) {
         Set<Long> allValues = new HashSet<>();
         allValues.add(0L);
 
         int lastCount = 0;
-        while (allValues.size() != lastCount) {
+        int index = 0;
+        while (allValues.size() != lastCount && maxNumTimes > index++) {
             lastCount = allValues.size();
 
             Set<Long> working = new HashSet<>(allValues);
@@ -86,17 +79,12 @@ class Puzzle5 extends BaseJ<Data, Long, Long> {
     private Instruction parseInstruction(final String str) {
         Instruction ins;
         if (str.startsWith("*")) {
-            final long multiplier = Long.parseLong(str.substring(1));
-            ins = (value -> value * multiplier);
+            ins = (value -> value * Long.parseLong(str.substring(1)));
         } else if (str.startsWith("/")) {
-            final long divisor = Long.parseLong(str.substring(1));
-            ins = (value -> value / divisor);
+            ins = (value -> value / Long.parseLong(str.substring(1)));
         } else if (str.contains("->")) {
             final String[] parts = str.split("->");
-            ins = ( value -> {
-                String strValue = value.toString().replace(parts[0], parts[1]);
-                return Long.parseLong(strValue);
-            });
+            ins = ( value -> Long.parseLong(value.toString().replace(parts[0], parts[1])));
         } else if (str.equals("oct")) {
             ins = (value -> Long.parseLong(Long.toOctalString(value)));
         } else if (str.equals("bksp")) {
