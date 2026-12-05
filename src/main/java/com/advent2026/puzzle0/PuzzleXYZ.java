@@ -7,26 +7,26 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
-class Data<T> {
-    public List<T> values = new ArrayList<>();
+class Data {
+    public List<Integer> values = new ArrayList<>();
 
-    public void add(T value) {
+    public void add(Integer value) {
         values.add(value);
     }
 
-    public Stream<T> stream() {
+    public Stream<Integer> stream() {
         return values.stream();
     }
 }
 
-class PuzzleXYZ extends BaseJ<Data<Integer>, Integer, Integer> {
+class PuzzleXYZ extends BaseJ<Data, Integer, Integer> {
     public static void main(String[] args) {
         try {
             PuzzleXYZ puz = new PuzzleXYZ();
-            Integer solution1 = puz.solvePuzzle("inputsTest.txt", new Data<>());
+            Integer solution1 = puz.solvePuzzle("inputsTest.txt", new Data());
             System.out.println("Solution1: " + solution1);
 
-            Integer solution2 = puz.solvePuzzle2("inputsTest.txt", new Data<>());
+            Integer solution2 = puz.solvePuzzle2("inputsTest.txt", new Data());
             System.out.println("Solution2: " + solution2);
         } catch (IOException e) {
             //noinspection CallToPrintStackTrace
@@ -35,17 +35,17 @@ class PuzzleXYZ extends BaseJ<Data<Integer>, Integer, Integer> {
     }
 
     @Override
-    protected void parseLine(String line, Data<Integer> data) {
+    protected void parseLine(String line, Data data) {
         data.add(Integer.parseInt(line));
     }
 
     @Override
-    protected Integer computeSolution(Data<Integer> data) {
+    protected Integer computeSolution(Data data) {
         return data.stream().reduce(Integer::sum).orElse(0);
     }
 
     @Override
-    protected Integer computeSolution2(Data<Integer> data) {
-        return data.stream().reduce(Integer::sum).orElse(0);
+    protected Integer computeSolution2(Data data) {
+        return computeSolution(data);
     }
 }
