@@ -1,7 +1,7 @@
 package com.advent2026.puzzle6;
 
-import com.advent2022.puzzle12.Pos;
 import com.advent2026.base.BaseJ;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
 import java.util.function.Predicate;
@@ -48,6 +48,14 @@ record Position(int row, int col) {
     Position prevCol() { return new Position(row , col - 1); }
     Position nextCol() { return new Position(row , col + 1); }
     Position wrap() { return new Position(row + 1, 0); }
+
+    Position add(Position other) {
+        return new Position(row() + other.row(), col() + other.col());
+    }
+    Position subtract(Position other) {
+        return new Position(row() - other.row(), col() - other.col());
+    }
+
 }
 
 class Grid {
@@ -86,10 +94,10 @@ class Grid {
         return nodes.get(pos.row()).get(pos.col());
     }
 
-    public int center() {
+    public Position center() {
         int centerRow = rows() / 2;
         int centerCol = cols() / 2;
-        return getNode(new Position(centerRow, centerCol)).key;
+        return new Position(centerRow, centerCol);
     }
 
     private int cols() {
@@ -139,14 +147,14 @@ class Grid {
     }
 }
 
-class Puzzle6 extends BaseJ<Data, Integer, Integer> {
+class Puzzle6 extends BaseJ<Data, Integer, String> {
     public static void main(String[] args) {
         try {
             Puzzle6 puz = new Puzzle6();
             Integer solution1 = puz.solvePuzzle("inputs.txt", new Data());
             System.out.println("Solution1: " + solution1);
 
-            Integer solution2 = puz.solvePuzzle2("inputsTest.txt", new Data());
+            String solution2 = puz.solvePuzzle2("inputs.txt", new Data());
             System.out.println("Solution2: " + solution2);
         } catch (Throwable e) {
             //noinspection CallToPrintStackTrace
@@ -167,6 +175,59 @@ class Puzzle6 extends BaseJ<Data, Integer, Integer> {
 
     @Override
     protected Integer computeSolution(Data data) {
+        Grid grid = getGrid(data);
+        return grid.getNode(grid.center()).key;
+    }
+
+
+    @Override
+    protected String computeSolution2(Data data) {
+        Grid grid = getGrid(data);
+        Position pos1 = grid.posOf(1);
+        Position pos2 = grid.posOf(2);
+        Position pos3 = grid.posOf(3);
+        Position answer = grid.posOf(2026);
+
+        Position goal1 = new Position(47, 30);
+        Position goal2 = new Position(29, 59);
+        Position goal3 = new Position(56, 35);
+// This is for the test data
+//        Position goal1 = new Position(11, 20);
+//        Position goal2 = new Position(10, 22);
+//        Position goal3 = new Position(12, 20);
+//        answer = grid.posOf(7);
+
+        Position center = grid.center();
+
+        // rotate, flip, flip should go through all the possibilities
+        PositionTransform[] transforms = { flipTransform(center), flipTransform(center), rotateTransform(center) };
+        int count = 0;
+
+        Position answerTranslated = reachedGoal(pos1, pos2, pos3, goal1, goal2, goal3, answer);
+        while (answerTranslated == null) {
+            for (PositionTransform transform : transforms) {
+                pos1 = transform.transform(pos1);
+                pos2 = transform.transform(pos2);
+                pos3 = transform.transform(pos3);
+                answer = transform.transform(answer);
+                answerTranslated = reachedGoal(pos1, pos2, pos3, goal1, goal2, goal3, answer);
+                if (answerTranslated != null) {
+                    break;
+                }
+            }
+            if (++count > 3) {
+                System.out.println("problems");
+                break;
+            }
+        }
+        if (answerTranslated == null) {
+            return "No solution";
+        }
+        return "%d,%d".formatted(answerTranslated.row(), answerTranslated.col());
+    }
+
+    @NotNull
+    private Grid getGrid(Data data) {
         Grid grid = new Grid(data);
 
         // start from a corner and arbitrarily pick one edge to go across and one to go down
@@ -179,13 +240,7 @@ class Puzzle6 extends BaseJ<Data, Integer, Integer> {
             workingPiece = placeNext(grid, pos);
             pos = getNextPos(pos, grid, workingPiece);
         }
-
-        System.out.println("1 is in Position " + grid.posOf(1));
-        System.out.println("2 is in Position " + grid.posOf(2));
-        System.out.println("3 is in Position " + grid.posOf(3));
-        System.out.println(grid);
-
-        return grid.center();
+        return grid;
     }
 
     private boolean isEndOfRow(Position pos, Grid grid, Node nextNode) {
@@ -220,8 +275,34 @@ class Puzzle6 extends BaseJ<Data, Integer, Integer> {
         return (isEndOfRow(pos, grid, nextNode)) ? pos.wrap() : pos.nextCol();
     }
 
-    @Override
-    protected Integer computeSolution2(Data data) {
-        return computeSolution(data);
+    private Position reachedGoal(Position pos1, Position pos2, Position pos3,
+                                Position goal1, Position goal2, Position goal3, Position answer) {
+        Position delta = goal1.subtract(pos1);
+        boolean secondGood = pos2.add(delta).equals(goal2);
+        boolean thirdGood = pos3.add(delta).equals(goal3);
+        if (secondGood && thirdGood) {
+            return answer.add(delta);
+        }
+        return null;
+    }
+
+    @FunctionalInterface
+    interface PositionTransform {
+        Position transform(Position pos);
+    }
+
+    private PositionTransform rotateTransform(final Position center) {
+        return pos -> {
+            int deltaRow = pos.row() - center.row();
+            int deltaCol = pos.col() - center.col();
+            return new Position(center.row() + deltaCol, center.col() - deltaRow);
+        };
+    }
+
+    private PositionTransform flipTransform(final Position center) {
+        return pos -> {
+            int deltaCol = pos.col() - center.col();
+            return new Position(pos.row(), center.col() - deltaCol);
+        };
     }
 }
