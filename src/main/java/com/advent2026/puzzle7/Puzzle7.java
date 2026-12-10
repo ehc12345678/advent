@@ -2,14 +2,16 @@ package com.advent2026.puzzle7;
 
 import com.advent2026.base.BaseJ;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 record Point(int x, int y) {
     public Point plus(int dx, int dy) { return new Point(x + dx, y + dy); }
+    public Point substract(int dx, int dy) { return new Point(x - dx, y - dy); }
+    public Point substract(Point other) { return substract(other.x(), other.y()); }
 
     @NotNull
     @Override
@@ -23,6 +25,12 @@ interface CalculatePoint {
     Point calculate();
 }
 
+interface Flippable {
+    CalculatePoint createInverseFor(String from);
+    Set<String> getLabels();
+    String getExpressionLabel();
+}
+
 class Data {
     private final Map<String, CalculatePoint> labeledPoints = new HashMap<>();
     private final Map<String, Point> solved = new HashMap<>();
@@ -31,11 +39,7 @@ class Data {
         labeledPoints.put(name, value);
     }
     public CalculatePoint lookup(String name) {
-        CalculatePoint calculatePoint = labeledPoints.get(name);
-        if (calculatePoint == null) {
-            calculatePoint = createFromKnownLabels(name);
-        }
-        return calculatePoint;
+        return labeledPoints.get(name);
     }
 
     public Point solve(String name) {
@@ -43,53 +47,83 @@ class Data {
         return solved.get(name);
     }
 
-    protected CalculatePoint locationAt(String label, Point point) {
+    protected CalculatePoint locationAt(Point point) {
         return () -> point;
     }
 
-    protected CalculatePoint delta(String label, Point delta, String reference) {
-        return new DeltaCalculation(label, delta, reference);
+    protected CalculatePoint delta(String label, CalculatePoint deltaCalc, String reference) {
+        return new DeltaCalculation(label, deltaCalc, reference);
     }
 
     protected CalculatePoint between(String label, String from, String to) {
         return new BetweenCalculation(label, from, to);
     }
 
-    protected CalculatePoint createFromKnownLabels(String label) {
+    protected CalculatePoint createFromKnownLabels(String inExpr, String label) {
+        CalculatePoint referredBy = getReferredBy(inExpr, label);
+        if (referredBy instanceof Flippable f) {
+            return f.createInverseFor(label);
+        }
         return null;
     }
 
-    public Map<String, CalculatePoint> getLabeledPoints() {
-        return labeledPoints;
+    @Nullable
+    public CalculatePoint getReferredBy(String inExpr, String label) {
+        return labeledPoints.values().stream().filter(calc -> {
+            if (calc instanceof Flippable f) {
+                return f.getLabels().contains(label) && !f.getExpressionLabel().equals(inExpr);
+            }
+            return false;
+        }).findFirst().orElse(null);
     }
 
-    class DeltaCalculation implements CalculatePoint {
+    protected Set<String> getLabels() { return labeledPoints.keySet(); }
+    protected Collection<CalculatePoint> getCalcs() { return labeledPoints.values(); }
+
+    class DeltaCalculation implements CalculatePoint, Flippable {
         String label;
-        Point delta;
+        CalculatePoint deltaCalc;
         String reference;
 
-        public DeltaCalculation(String label, Point delta, String reference) {
-            this.delta = delta;
+        public DeltaCalculation(String label, CalculatePoint delta, String reference) {
+            this.label = label;
+            this.deltaCalc = delta;
             this.reference = reference;
         }
 
         @Override
         public Point calculate() {
             // answer = reference + delta
+            Point delta = deltaCalc.calculate();
             return solve(reference).plus(delta.x(), delta.y());
         }
 
-        public CalculatePoint createInverseAndRegisterFor(String from) {
+        public CalculatePoint createInverseFor(String from) {
             // reference = answer - delta
-            if (from.equals(reference)) {
-                CalculatePoint flip = () -> solve(label).plus(-delta.x(), -delta.y());
-                add(from, flip);
-            }
-            return null;
+            System.out.printf("%s is delta from %s%n", from, label);
+            return new DeltaCalculation(from, () -> {
+                Point delta = deltaCalc.calculate();
+                return new Point(-delta.x(), -delta.y());
+            }, label);
+        }
+
+        @Override
+        public Set<String> getLabels() {
+            return Set.of(reference);
+        }
+
+        @Override
+        public String getExpressionLabel() {
+            return label;
+        }
+
+        @Override
+        public String toString() {
+            return "%s is %s,%s from %s%n".formatted(label, "x", "y", reference);
         }
     }
 
-    class BetweenCalculation implements CalculatePoint {
+    class BetweenCalculation implements CalculatePoint, Flippable {
         private final String label;
         private final String from;
         private final String to;
@@ -111,28 +145,37 @@ class Data {
             return pos1.plus(deltaX, deltaY);
         }
 
-        public CalculatePoint createInverseAndRegisterFor(String other) {
-            final Point reference;
-            if (from.equals(other)) {
-                reference = solve(to);
-            } else if (to.equals(other)) {
-                reference = solve(from);
-            } else {
-                return null;
-            }
-
-            CalculatePoint flip = () -> {
-                final Point labelPos = solve(label);
-
-                // label = fromPos + (toPos - fromPos) / 2
-                // label = 1/2 fromPos + 1/2 toPos
-                // 2*label = fromPos + toPos
-                // fromPos = toPos - 2*label
-                return reference.plus(-2 * labelPos.x(), -2 * labelPos.y());
-            };
-            add(from, flip);
-            return flip;
+        public CalculatePoint createInverseFor(String other) {
+            String deltaReference = other.equals(from) ? to : from;
+            return
+                new DeltaCalculation(
+                    other,
+                    () -> {
+                        System.out.printf("%s is invbetween %s and %s%n", other, label, deltaReference);
+                        Point midPoint = solve(label);
+                        Point pt2 = solve(deltaReference);
+                        Point delta = midPoint.substract(pt2);
+                        return new Point(delta.x() * 2, delta.y() * 2);
+                    },
+                    deltaReference
+                );
         }
+
+        @Override
+        public Set<String> getLabels() {
+            return Set.of(from, to);
+        }
+
+        @Override
+        public String getExpressionLabel() {
+            return label;
+        }
+
+        @Override
+        public String toString() {
+            return "%s is between %s and %s".formatted(label, from, to);
+        }
+
     }
 }
 
@@ -163,7 +206,7 @@ class Puzzle7 extends BaseJ<Data, Point, Point> {
             int x = Integer.parseInt(isAtMatcher.group(2));
             int y = Integer.parseInt(isAtMatcher.group(3));
             Point point = new Point(x, y);
-            data.add(label, data.locationAt(label, point));
+            data.add(label, data.locationAt(point));
         }
         
         Matcher deltaMatcher = Pattern.compile(deltaRegex).matcher(line);
@@ -172,8 +215,7 @@ class Puzzle7 extends BaseJ<Data, Point, Point> {
             int deltaX = Integer.parseInt(deltaMatcher.group(2));
             int deltaY = Integer.parseInt(deltaMatcher.group(3));
             String from = deltaMatcher.group(4);
-            Point delta = new Point(deltaX, deltaY);
-            data.add(label, data.delta(label, delta, from));
+            data.add(label, data.delta(label, () -> new Point(deltaX, deltaY), from));
         }
 
         Matcher betweenMatcher = Pattern.compile(betweenRegex).matcher(line);
@@ -192,7 +234,36 @@ class Puzzle7 extends BaseJ<Data, Point, Point> {
 
     @Override
     protected Point computeSolution2(Data data) {
-        //return data.solve("X");
-        return new Point(0, 0);
+        fillInUnknowns(data);
+        return data.solve("X");
+    }
+
+    private void fillInUnknowns(Data data) {
+        Set<String> unknowns = new HashSet<>();
+        data.getCalcs().forEach(calc -> {
+            if (calc instanceof Flippable f) {
+                unknowns.addAll(
+                    f.getLabels().stream()
+                        .filter(sublabel -> data.lookup(sublabel) == null)
+                        .map(subLabel -> f.getExpressionLabel() + "." + subLabel)
+                        .toList());
+            }
+        });
+
+        int lastCount = 0;
+        while (!unknowns.isEmpty() && lastCount != unknowns.size()) {
+            Set<String> working = new HashSet<>(unknowns);
+            working.forEach(compoundLabel -> {
+                String fromLabel = compoundLabel.substring(0, compoundLabel.indexOf("."));
+                String subLabel = compoundLabel.substring(fromLabel.length() + 1);
+
+                CalculatePoint flip = data.createFromKnownLabels(fromLabel, subLabel);
+                if (flip != null) {
+                    data.add(subLabel, flip);
+                    unknowns.remove(compoundLabel);
+                }
+            });
+            lastCount = unknowns.size();
+        }
     }
 }
