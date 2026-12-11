@@ -1,6 +1,7 @@
 package com.advent2026.puzzle9;
 
 import com.advent2026.base.BaseJ;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
 import java.util.function.Predicate;
@@ -58,8 +59,8 @@ class Data {
     public int numRows = 0;
     public int numCols = 0;
 
-    public void add(Tile tile) {
-        tiles.put(tile.pos(), tile);
+    public Data add(Tile tile) {
+        tiles.put(tile.pos(), tile); return this;
     }
 
     public Long computeCost() {
@@ -102,11 +103,6 @@ class Data {
             && point.col() >= 0 && point.col() < numCols;
     }
 
-    public Point upperLeft() { return new Point(0, 0) ; }
-    public Point upperRight() { return new Point(0, numCols - 1); }
-    public Point lowerLeft() { return new Point(numRows - 1, 0); }
-    public Point lowerRight() { return new Point(numRows - 1, numCols - 1); }
-
     @Override
     public String toString() {
         StringBuilder builder = new StringBuilder();
@@ -132,6 +128,60 @@ class Data {
         }
         return ret;
     }
+
+    public boolean solved() {
+        // need to start with a tile (pick top left), follow the circuit path, if we hit a loop, stop
+        long fullGridSize = (long) numRows * numCols;
+        long numObstructions = getTiles().filter(tile -> tile.tileType() == TileType.OBSTRUCTION).count();
+        if (getTiles().count() == fullGridSize) {
+            Set<Point> seen = circuit(new Point(0, 0));
+            if (seen != null) {
+                long totalCircuit = seen.size() + numObstructions;
+                return totalCircuit == fullGridSize;
+            }
+        }
+        return false;
+    }
+
+    private Set<Point> circuit(Point pos) {
+        Set<Point> seen = new HashSet<>();
+
+        Point working = pos;
+        boolean circuit = false;
+        boolean canProcede = true;
+        while (!seen.contains(working) && canProcede) {
+            seen.add(working);
+            List<Point> nextPoints = getPathNext(working);
+            if (nextPoints.isEmpty()) {
+                canProcede = false;
+            } else {
+                for (Point next : nextPoints) {
+                    if (!seen.contains(next)) {
+                        working = next;
+                        break;
+                    }
+                }
+            }
+            circuit = pos.equals(working);
+        }
+        return circuit ? seen : null;
+    }
+
+    private List<Point> getPathNext(Point point) {
+        Tile tile = getTile(point);
+        if (tile == null) { return Collections.emptyList(); }
+        List<Point> neighbors = new ArrayList<>();
+        if (tile.tileType().left) { neighbors.add(point.left()); }
+        if (tile.tileType().right) { neighbors.add(point.right()); }
+        if (tile.tileType().top) { neighbors.add(point.above()); }
+        if (tile.tileType().bottom) { neighbors.add(point.below()); }
+        return neighbors.stream().filter(this::inBounds).toList();
+    }
+
+    public boolean isValid() {
+        Set<Point> circuit = circuit(new Point(0, 0));
+        return circuit == null || circuit.size() == numCols * numCols;
+    }
 }
 
 class Puzzle9 extends BaseJ<Data, Long, Long> {
@@ -141,7 +191,7 @@ class Puzzle9 extends BaseJ<Data, Long, Long> {
             Long solution1 = puz.solvePuzzle("inputs.txt", new Data());
             System.out.println("Solution1: " + solution1);
 
-            Long solution2 = puz.solvePuzzle2("inputsTest.txt", new Data());
+            Long solution2 = puz.solvePuzzle2("inputs.txt", new Data());
             System.out.println("Solution2: " + solution2);
         } catch (Throwable e) {
             //noinspection CallToPrintStackTrace
@@ -169,7 +219,35 @@ class Puzzle9 extends BaseJ<Data, Long, Long> {
 
     @Override
     protected Long computeSolution2(Data data) {
-        return computeSolution(data);
+        // Use a priority queue to order boards, favoring ones with more filled in
+        PriorityQueue<Data> allValidBoards = new PriorityQueue<>(Comparator.comparingInt(Data::getNumTiles));
+        Map<Integer, Data> seen = new HashMap<>();
+
+        Data solution = null;
+        allValidBoards.add(data);
+        while (solution == null && !allValidBoards.isEmpty()) {
+            Data board = allValidBoards.remove();
+            if (board.solved()) {
+                solution = board;
+            } else {
+                Data filled = fillInGaps(board);
+                filled.getFreeSpots().forEach(freeSpot -> {
+                     getPossibleTiles(filled, freeSpot).forEach(possibleTile -> {
+                        Data newBoard = fillInGaps(filled.copy().add(possibleTile));
+                        int key = newBoard.toString().hashCode();
+                        if (!seen.containsKey(key)) {
+                            seen.put(key, newBoard);
+                            if (newBoard.isValid()) {
+                                allValidBoards.add(newBoard);
+                            } else {
+                                System.out.println("Filtered a board");
+                            }
+                        }
+                     });
+                });
+            }
+        }
+        return solution == null ? 0 : solution.computeCost();
     }
 
     private Data fillInGaps(Data data) {
@@ -187,15 +265,19 @@ class Puzzle9 extends BaseJ<Data, Long, Long> {
     }
 
     private Tile fillInForPos(Data data, Point pos) {
-        List<Tile> legalTiles =
-            Arrays.stream(TileType.values())
-                .map(type -> new Tile(pos, type))
-                .filter(tile -> tileIsLegal(data, tile))
-                .toList();
+        List<Tile> legalTiles = getPossibleTiles(data, pos);
         if (legalTiles.size() == 1) {
             data.add(legalTiles.get(0));
         }
         return null;
+    }
+
+    @NotNull
+    private List<Tile> getPossibleTiles(Data data, Point pos) {
+        return Arrays.stream(TileType.values())
+            .map(type -> new Tile(pos, type))
+            .filter(tile -> tileIsLegal(data, tile))
+            .toList();
     }
 
     private boolean connectableLeft(Tile tile) {
