@@ -195,27 +195,6 @@ class Puzzle9 extends BaseJ<Data, Long, Long> {
         if (legalTiles.size() == 1) {
             data.add(legalTiles.get(0));
         }
-//
-//        if ((leftBlocked && topBlocked) || (connectRight && connectBottom)) {
-//            return new Tile(pos, TileType.SQUARE_UPPER_LEFT);
-//        } else if ((rightBlocked && topBlocked) || (connectLeft && connectBottom)) {
-//            return new Tile(pos, TileType.SQUARE_UPPER_RIGHT);
-//        } else if ((leftBlocked && bottomBlocked) || (connectRight && connectTop)) {
-//            return new Tile(pos, TileType.SQUARE_LOWER_LEFT);
-//        } else if ((rightBlocked && bottomBlocked) || (connectLeft && connectTop)) {
-//            return new Tile(pos, TileType.SQUARE_LOWER_RIGHT);
-//        } else if (connectRight && connectLeft) {
-//            return new Tile(pos, TileType.HRZ_TRACE);
-//        } else if ((connectRight || connectLeft) && topBlocked && bottomBlocked) {
-//            // if either end is connectable and we cannot go up or down, we must go across
-//            return new Tile(pos, TileType.HRZ_TRACE);
-//        } else if (connectTop && connectBottom) {
-//            return new Tile(pos, TileType.VERT_TRACE);
-//        } else if ((connectBottom || connectTop) && leftBlocked && rightBlocked) {
-//            // if either end is connectable and we cannot go left or right, we must go down
-//            return new Tile(pos, TileType.VERT_TRACE);
-//        }
-//
         return null;
     }
 
@@ -268,50 +247,21 @@ class Puzzle9 extends BaseJ<Data, Long, Long> {
         return true;
     }
 
-
     // Block if a tile exists there and it does not have the given direction, or its pos is out of bounds
-
     private boolean blockedLeft(Data data, Point pos) {
-        if (blocked(data, pos, TileType::leftOpen)) {
-            return true;
-        }
-        // if the neighbor can connect at the top or the bottom, it would form a T
-//        if (connectableBottom(data.getTile(pos.left().above()))
-//            || connectableTop(data.getTile(pos.left().below())))
-//        {
-//            return true;
-//        }
-        return false;
+        return blocked(data, pos, TileType::leftOpen);
     }
 
     private boolean blockedRight(Data data, Point pos) {
-        if (blocked(data, pos, TileType::rightOpen)) {
-            return true;
-        }
-        return false;
-        // if the neighbor  at the top or the bottom, it would form a T
-//        return connectableBottom(data.getTile(pos.right().above()))
-//            || connectableTop(data.getTile(pos.right().below()));
+        return blocked(data, pos, TileType::rightOpen);
     }
 
     private boolean blockedTop(Data data, Point pos) {
-        if (blocked(data, pos, TileType::topOpen)) {
-            return true;
-        }
-        return false;
-        // if the neighbor can connect at the right or the left, it would form a T
-//        return connectableLeft(data.getTile(pos.above().left()))
-//            || connectableRight(data.getTile(pos.above().right()));
+        return blocked(data, pos, TileType::topOpen);
     }
 
     private boolean blockedBottom(Data data, Point pos) {
-        if (blocked(data, pos, TileType::bottomOpen)) {
-            return true;
-        }
-        return false;
-        // if the neighbor can connect at the right or the left, it would form a T
-//        return connectableLeft(data.getTile(pos.below().left()))
-//            || connectableRight(data.getTile(pos.below().right()));
+        return blocked(data, pos, TileType::bottomOpen);
     }
 
     private boolean blocked(Data data, Point pos, Predicate<TileType> isOpenPredicate) {
