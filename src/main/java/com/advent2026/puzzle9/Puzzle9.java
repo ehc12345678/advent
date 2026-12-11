@@ -2,11 +2,7 @@ package com.advent2026.puzzle9;
 
 import com.advent2026.base.BaseJ;
 
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.Consumer;
+import java.util.*;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -22,21 +18,37 @@ record Point(int row, int col) {
     Point right() { return add(0, 1); }
 }
 enum TileType {
-    OBSTRUCTION('#', 0), VERT_TRACE('|', 2), HRZ_TRACE('-', 3),
-    SQUARE_UPPER_LEFT('F', 5), SQUARE_UPPER_RIGHT('7', 7),
-    SQUARE_LOWER_LEFT('L', 11), SQUARE_LOWER_RIGHT('J', 13),
+    OBSTRUCTION('#', 0,         false,  false,  false,  false),
+    VERT_TRACE('|', 2,          false,  false,  true,   true),
+    HRZ_TRACE('-', 3,           true,   true,   false,  false),
+    SQUARE_UPPER_LEFT('F', 5,   false,  true,   false,  true),
+    SQUARE_UPPER_RIGHT('7', 7,  true,   false,  false,  true),
+    SQUARE_LOWER_LEFT('L', 11,  false,  true,   true,   false),
+    SQUARE_LOWER_RIGHT('J', 13, true,   false,  true,   false),
     ;
 
     public final char ch;
     public final int printCost;
+    public final boolean left;
+    public final boolean right;
+    public final boolean top;
+    public final boolean bottom;
 
-    TileType(char ch, int printCost) {
+    TileType(char ch, int printCost, boolean left, boolean right, boolean top, boolean bottom) {
         this.ch = ch;
         this.printCost = printCost;
+        this.left = left;
+        this.right = right;
+        this.top = top;
+        this.bottom = bottom;
     }
     public static TileType fromCh(char otherCh) {
         return Arrays.stream(TileType.values()).filter(t -> t.ch == otherCh).findFirst().orElse(null);
     }
+    public boolean leftOpen() { return left; }
+    public boolean rightOpen() { return right; }
+    public boolean topOpen() { return top; }
+    public boolean bottomOpen() { return bottom; }
 }
 
 record Tile(Point pos, TileType tileType) { }
@@ -107,13 +119,26 @@ class Data {
         }
         return builder.toString();
     }
+
+    public List<Point> getFreeSpots() {
+        List<Point> ret = new ArrayList<>();
+        for (int row = 0; row < numRows; ++row) {
+            for (int col = 0; col < numCols; ++col) {
+                Point pos = new Point(row, col);
+                if (isFree(pos)) {
+                    ret.add(pos);
+                }
+            }
+        }
+        return ret;
+    }
 }
 
 class Puzzle9 extends BaseJ<Data, Long, Long> {
     public static void main(String[] args) {
         try {
             Puzzle9 puz = new Puzzle9();
-            Long solution1 = puz.solvePuzzle("inputsTest.txt", new Data());
+            Long solution1 = puz.solvePuzzle("inputs.txt", new Data());
             System.out.println("Solution1: " + solution1);
 
             Long solution2 = puz.solvePuzzle2("inputsTest.txt", new Data());
@@ -149,168 +174,149 @@ class Puzzle9 extends BaseJ<Data, Long, Long> {
 
     private Data fillInGaps(Data data) {
         int lastCount = 0;
-        
-        // add in the corners if necessary
-        isFree(data, data.upperLeft(), pt -> data.add(new Tile(pt, TileType.SQUARE_UPPER_LEFT)));
-        isFree(data, data.upperRight(), pt -> data.add(new Tile(pt, TileType.SQUARE_UPPER_RIGHT)));
-        isFree(data, data.lowerLeft(), pt -> data.add(new Tile(pt, TileType.SQUARE_LOWER_LEFT)));
-        isFree(data, data.lowerRight(), pt -> data.add(new Tile(pt, TileType.SQUARE_LOWER_RIGHT)));
-
-        Data copy = data.copy();
-        while (lastCount != copy.getNumTiles()) {
-            lastCount = copy.getNumTiles();
-
-            Data working = copy.copy();
-            copy.getTiles().forEach(tile -> {
-                switch(tile.tileType()) {
-                    case OBSTRUCTION -> fillNearObstruction(working, tile);
-                    case VERT_TRACE -> fillNearVertTrace(working, tile);
-                    case HRZ_TRACE -> fillNearHorizTrace(working, tile);
-                    case SQUARE_UPPER_LEFT -> fillNearUpperLeft(working, tile);
-                    case SQUARE_UPPER_RIGHT -> fillNearUpperRight(working, tile);
-                    case SQUARE_LOWER_LEFT -> fillNearLowerLeft(working, tile);
-                    case SQUARE_LOWER_RIGHT -> fillNearLowerRight(working, tile);
+        while (lastCount != data.getNumTiles()) {
+            lastCount = data.getNumTiles();
+            data.getFreeSpots().forEach(pos -> {
+                Tile tile = fillInForPos(data, pos);
+                if (tile != null) {
+                    data.add(tile);
                 }
             });
-
-            copy = working;
         }
-        return copy;
+        return data;
     }
 
-    private void letWithPoint(Point pt, Predicate<Point> test, Consumer<Point> consumer) {
-        if (test.test(pt)) {
-            consumer.accept(pt);
+    private Tile fillInForPos(Data data, Point pos) {
+        List<Tile> legalTiles =
+            Arrays.stream(TileType.values())
+                .map(type -> new Tile(pos, type))
+                .filter(tile -> tileIsLegal(data, tile))
+                .toList();
+        if (legalTiles.size() == 1) {
+            data.add(legalTiles.get(0));
         }
+//
+//        if ((leftBlocked && topBlocked) || (connectRight && connectBottom)) {
+//            return new Tile(pos, TileType.SQUARE_UPPER_LEFT);
+//        } else if ((rightBlocked && topBlocked) || (connectLeft && connectBottom)) {
+//            return new Tile(pos, TileType.SQUARE_UPPER_RIGHT);
+//        } else if ((leftBlocked && bottomBlocked) || (connectRight && connectTop)) {
+//            return new Tile(pos, TileType.SQUARE_LOWER_LEFT);
+//        } else if ((rightBlocked && bottomBlocked) || (connectLeft && connectTop)) {
+//            return new Tile(pos, TileType.SQUARE_LOWER_RIGHT);
+//        } else if (connectRight && connectLeft) {
+//            return new Tile(pos, TileType.HRZ_TRACE);
+//        } else if ((connectRight || connectLeft) && topBlocked && bottomBlocked) {
+//            // if either end is connectable and we cannot go up or down, we must go across
+//            return new Tile(pos, TileType.HRZ_TRACE);
+//        } else if (connectTop && connectBottom) {
+//            return new Tile(pos, TileType.VERT_TRACE);
+//        } else if ((connectBottom || connectTop) && leftBlocked && rightBlocked) {
+//            // if either end is connectable and we cannot go left or right, we must go down
+//            return new Tile(pos, TileType.VERT_TRACE);
+//        }
+//
+        return null;
     }
 
-    private void isFree(Data data, Point pt, Consumer<Point> consumer) {
-        letWithPoint(pt, data::isFree, consumer);
+    private boolean connectableLeft(Tile tile) {
+        return tile != null && tile.tileType().left;
     }
 
-    final Set<TileType> CAN_CONNECT_FROM_BELOW =
-        Set.of(TileType.VERT_TRACE, TileType.SQUARE_UPPER_LEFT, TileType.SQUARE_UPPER_RIGHT);
-    final Set<TileType> CAN_CONNECT_FROM_ABOVE =
-        Set.of(TileType.VERT_TRACE, TileType.SQUARE_LOWER_LEFT, TileType.SQUARE_LOWER_RIGHT);
-    final Set<TileType> CAN_CONNECT_FROM_RIGHT =
-        Set.of(TileType.HRZ_TRACE, TileType.SQUARE_UPPER_LEFT, TileType.SQUARE_LOWER_LEFT);
-    final Set<TileType> CAN_CONNECT_FROM_LEFT =
-        Set.of(TileType.HRZ_TRACE, TileType.SQUARE_UPPER_RIGHT, TileType.SQUARE_LOWER_RIGHT);
-
-    private void fillNearObstruction(Data data, Tile tile) {
-        isFree(data, tile.pos().left(), left -> {
-            if (blockedOn(data, tile.pos().above(), CAN_CONNECT_FROM_BELOW)) {
-                data.add(new Tile(left, TileType.SQUARE_UPPER_RIGHT));
-            }
-            if (blockedOn(data, tile.pos().below(), CAN_CONNECT_FROM_ABOVE)) {
-                data.add(new Tile(left, TileType.SQUARE_LOWER_RIGHT));
-            }
-        });
-        isFree(data, tile.pos().right(), right -> {
-            if (blockedOn(data, tile.pos().above(), CAN_CONNECT_FROM_BELOW)) {
-                data.add(new Tile(right, TileType.SQUARE_UPPER_LEFT));
-            }
-            if (blockedOn(data, tile.pos().below(), CAN_CONNECT_FROM_ABOVE)) {
-                data.add(new Tile(right, TileType.SQUARE_LOWER_LEFT));
-            }
-        });
+    private boolean connectableRight(Tile tile) {
+        return tile != null && tile.tileType().right;
     }
 
-    private void fillNearVertTrace(Data data, Tile tile) {
-        connectPossiblesToAbove(data, tile);
-        connectPossiblesToBelow(data, tile);
+    private boolean connectableTop(Tile tile) {
+        return tile != null && tile.tileType().top;
     }
 
-    private void fillNearHorizTrace(Data data, Tile tile) {
-        connectPossiblesToLeft(data, tile);
-        connectPossiblesToRight(data, tile);
+    private boolean connectableBottom(Tile tile) {
+        return tile != null && tile.tileType().bottom;
     }
 
-    private void fillNearUpperLeft(Data data, Tile tile) {
-        connectPossiblesToBelow(data, tile);
-        connectPossiblesToRight(data, tile);
+    private boolean tileIsLegal(Data data, Tile tile) {
+        Point pos = tile.pos();
+        TileType type = tile.tileType();
+        if (type == TileType.OBSTRUCTION) {
+            return false;
+        }
+
+        Tile left = data.getTile(pos.left());
+        Tile right = data.getTile(pos.right());
+        Tile above = data.getTile(pos.above());
+        Tile below = data.getTile(pos.below());
+
+        boolean connectLeft = connectableRight(left);
+        boolean connectRight = connectableLeft(right);
+        boolean connectTop = connectableBottom(above);
+        boolean connectBottom = connectableTop(below);
+        boolean leftBlocked = blockedRight(data, pos.left());
+        boolean rightBlocked = blockedLeft(data, pos.right());
+        boolean topBlocked = blockedBottom(data, pos.above());
+        boolean bottomBlocked = blockedTop(data, pos.below());
+
+        // if we know either a connection or a block, the port must match
+        if (connectLeft && !type.left) return false;
+        if (connectRight && !type.right) return false;
+        if (connectBottom && !type.bottom) return false;
+        if (connectTop && !type.top) return false;
+        if (leftBlocked && type.left) return false;
+        if (rightBlocked && type.right) return false;
+        if (topBlocked && type.top) return false;
+        if (bottomBlocked && type.bottom) return false;
+        return true;
     }
 
-    private void fillNearUpperRight(Data data, Tile tile) {
-        connectPossiblesToBelow(data, tile);
-        connectPossiblesToLeft(data, tile);
+
+    // Block if a tile exists there and it does not have the given direction, or its pos is out of bounds
+
+    private boolean blockedLeft(Data data, Point pos) {
+        if (blocked(data, pos, TileType::leftOpen)) {
+            return true;
+        }
+        // if the neighbor can connect at the top or the bottom, it would form a T
+//        if (connectableBottom(data.getTile(pos.left().above()))
+//            || connectableTop(data.getTile(pos.left().below())))
+//        {
+//            return true;
+//        }
+        return false;
     }
 
-    private void fillNearLowerLeft(Data data, Tile tile) {
-        connectPossiblesToAbove(data, tile);
-        connectPossiblesToRight(data, tile);
+    private boolean blockedRight(Data data, Point pos) {
+        if (blocked(data, pos, TileType::rightOpen)) {
+            return true;
+        }
+        return false;
+        // if the neighbor  at the top or the bottom, it would form a T
+//        return connectableBottom(data.getTile(pos.right().above()))
+//            || connectableTop(data.getTile(pos.right().below()));
     }
 
-    private void fillNearLowerRight(Data data, Tile tile) {
-        connectPossiblesToAbove(data, tile);
-        connectPossiblesToLeft(data, tile);
+    private boolean blockedTop(Data data, Point pos) {
+        if (blocked(data, pos, TileType::topOpen)) {
+            return true;
+        }
+        return false;
+        // if the neighbor can connect at the right or the left, it would form a T
+//        return connectableLeft(data.getTile(pos.above().left()))
+//            || connectableRight(data.getTile(pos.above().right()));
     }
 
-    private void connectPossiblesToAbove(Data data, Tile tile) {
-        isFree(data, tile.pos().above(), above -> {
-            Tile evenMoreAbove = data.getTile(above.above());
-            if (evenMoreAbove != null) {
-                if (CAN_CONNECT_FROM_BELOW.contains(evenMoreAbove.tileType())) {
-                    data.add(new Tile(above, TileType.VERT_TRACE));
-                } else if (connectPossible(data, evenMoreAbove.pos().right(), CAN_CONNECT_FROM_LEFT)) {
-                    data.add(new Tile(above, TileType.SQUARE_UPPER_LEFT));
-                } else if (connectPossible(data, evenMoreAbove.pos().left(), CAN_CONNECT_FROM_RIGHT)) {
-                    data.add(new Tile(above, TileType.SQUARE_UPPER_RIGHT));
-                }
-            }
-        });
+    private boolean blockedBottom(Data data, Point pos) {
+        if (blocked(data, pos, TileType::bottomOpen)) {
+            return true;
+        }
+        return false;
+        // if the neighbor can connect at the right or the left, it would form a T
+//        return connectableLeft(data.getTile(pos.below().left()))
+//            || connectableRight(data.getTile(pos.below().right()));
     }
 
-    private void connectPossiblesToBelow(Data data, Tile tile) {
-        isFree(data, tile.pos().below(), below -> {
-            Tile evenMoreBelow = data.getTile(below.below());
-            if (evenMoreBelow != null) {
-                if (CAN_CONNECT_FROM_ABOVE.contains(evenMoreBelow.tileType())) {
-                    data.add(new Tile(below, TileType.VERT_TRACE));
-                } else if (connectPossible(data, evenMoreBelow.pos().right(), CAN_CONNECT_FROM_LEFT)) {
-                    data.add(new Tile(below, TileType.SQUARE_LOWER_LEFT));
-                } else if (connectPossible(data, evenMoreBelow.pos().left(), CAN_CONNECT_FROM_RIGHT)) {
-                    data.add(new Tile(below, TileType.SQUARE_LOWER_RIGHT));
-                }
-            }
-        });
-    }
-
-    private void connectPossiblesToLeft(Data data, Tile tile) {
-        isFree(data, tile.pos().left(), left -> {
-            Tile evenMoreLeft = data.getTile(left.left());
-            if (evenMoreLeft != null) {
-                if (CAN_CONNECT_FROM_RIGHT.contains(evenMoreLeft.tileType())) {
-                    data.add(new Tile(left, TileType.HRZ_TRACE));
-                } else if (connectPossible(data, evenMoreLeft.pos().above(), CAN_CONNECT_FROM_BELOW)) {
-                    data.add(new Tile(left, TileType.SQUARE_LOWER_LEFT));
-                } else if (connectPossible(data, evenMoreLeft.pos().below(), CAN_CONNECT_FROM_ABOVE)) {
-                    data.add(new Tile(left, TileType.SQUARE_LOWER_RIGHT));
-                }
-            }
-        });
-    }
-
-    private void connectPossiblesToRight(Data data, Tile tile) {
-        isFree(data, tile.pos().right(), right -> {
-            Tile evenMoreRight = data.getTile(right.right());
-            if (evenMoreRight != null) {
-                if (CAN_CONNECT_FROM_LEFT.contains(evenMoreRight.tileType())) {
-                    data.add(new Tile(right, TileType.HRZ_TRACE));
-                } else if (connectPossible(data, evenMoreRight.pos().above(), CAN_CONNECT_FROM_BELOW)) {
-                    data.add(new Tile(right, TileType.SQUARE_UPPER_LEFT));
-                } else if (connectPossible(data, evenMoreRight.pos().below(), CAN_CONNECT_FROM_ABOVE)) {
-                    data.add(new Tile(right, TileType.SQUARE_UPPER_RIGHT));
-                }
-            }
-        });
-    }
-
-    private boolean connectPossible(Data data, Point pt, Set<TileType> canConnectSet) {
-        return data.inBounds(pt) && (data.getTile(pt) == null || canConnectSet.contains(data.getTile(pt).tileType()));
-    }
-
-    private boolean blockedOn(Data data, Point pt, Set<TileType> canConnectSet) {
-        return !connectPossible(data, pt, canConnectSet);
+    private boolean blocked(Data data, Point pos, Predicate<TileType> isOpenPredicate) {
+        boolean inBounds = data.inBounds(pos);
+        Tile tile = data.getTile(pos);
+        return !inBounds || (tile != null && !isOpenPredicate.test(tile.tileType()));
     }
 }
