@@ -52,7 +52,9 @@ enum TileType {
     public boolean bottomOpen() { return bottom; }
 }
 
-record Tile(Point pos, TileType tileType) { }
+record Tile(Point pos, TileType tileType) {
+    public boolean isObstruction() { return tileType == TileType.OBSTRUCTION; }
+}
 
 class Data {
     public Map<Point, Tile> tiles = new HashMap<>();
@@ -132,55 +134,85 @@ class Data {
     public boolean solved() {
         // need to start with a tile (pick top left), follow the circuit path, if we hit a loop, stop
         long fullGridSize = (long) numRows * numCols;
-        long numObstructions = getTiles().filter(tile -> tile.tileType() == TileType.OBSTRUCTION).count();
         if (getTiles().count() == fullGridSize) {
-            Set<Point> seen = circuit(new Point(0, 0));
-            if (seen != null) {
-                long totalCircuit = seen.size() + numObstructions;
-                return totalCircuit == fullGridSize;
-            }
+            return isValid();
         }
         return false;
     }
 
-    private Set<Point> circuit(Point pos) {
-        Set<Point> seen = new HashSet<>();
+    public boolean hasPrematureCircuit() {
+        Set<Point> visited = new HashSet<>();
 
-        Point working = pos;
-        boolean circuit = false;
-        boolean canProcede = true;
-        while (!seen.contains(working) && canProcede) {
-            seen.add(working);
-            List<Point> nextPoints = getPathNext(working);
-            if (nextPoints.isEmpty()) {
-                canProcede = false;
-            } else {
-                for (Point next : nextPoints) {
-                    if (!seen.contains(next)) {
-                        working = next;
-                        break;
+        long requiredTiles = getTiles()
+            .filter(t -> t.tileType() != TileType.OBSTRUCTION)
+            .count();
+
+        for (Tile tile : getTiles().toList()) {
+            Point start = tile.pos();
+
+            if (tile.tileType() == TileType.OBSTRUCTION || visited.contains(start)) {
+                continue;
+            }
+
+            Queue<Point> queue = new ArrayDeque<>();
+            queue.add(start);
+            visited.add(start);
+
+            int componentSize = 0;
+            boolean closed = true;
+
+            while (!queue.isEmpty()) {
+                Point current = queue.remove();
+                componentSize++;
+
+                if (getPathNext(current).size() != 2) {
+                    closed = false;
+                }
+
+                for (Point next : getPathNext(current)) {
+                    if (visited.add(next)) {
+                        queue.add(next);
                     }
                 }
             }
-            circuit = pos.equals(working);
-        }
-        return circuit ? seen : null;
-    }
 
+            if (closed && componentSize < requiredTiles) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+    
     private List<Point> getPathNext(Point point) {
         Tile tile = getTile(point);
-        if (tile == null) { return Collections.emptyList(); }
+        if (tile == null) return Collections.emptyList();
+
         List<Point> neighbors = new ArrayList<>();
-        if (tile.tileType().left) { neighbors.add(point.left()); }
-        if (tile.tileType().right) { neighbors.add(point.right()); }
-        if (tile.tileType().top) { neighbors.add(point.above()); }
-        if (tile.tileType().bottom) { neighbors.add(point.below()); }
-        return neighbors.stream().filter(this::inBounds).toList();
+
+        if (tile.tileType().left && connects(point.left(), TileType::rightOpen)) {
+            neighbors.add(point.left());
+        }
+        if (tile.tileType().right && connects(point.right(), TileType::leftOpen)) {
+            neighbors.add(point.right());
+        }
+        if (tile.tileType().top && connects(point.above(), TileType::bottomOpen)) {
+            neighbors.add(point.above());
+        }
+        if (tile.tileType().bottom && connects(point.below(), TileType::topOpen)) {
+            neighbors.add(point.below());
+        }
+
+        return neighbors;
     }
 
     public boolean isValid() {
-        Set<Point> circuit = circuit(new Point(0, 0));
-        return circuit == null || circuit.size() == numCols * numCols;
+        return !hasPrematureCircuit();
+    }
+
+    private boolean connects(Point pos, Predicate<TileType> predicate) {
+        Tile neighbor = getTile(pos);
+        return neighbor != null && predicate.test(neighbor.tileType());
     }
 }
 
@@ -220,7 +252,7 @@ class Puzzle9 extends BaseJ<Data, Long, Long> {
     @Override
     protected Long computeSolution2(Data data) {
         // Use a priority queue to order boards, favoring ones with more filled in
-        PriorityQueue<Data> allValidBoards = new PriorityQueue<>(Comparator.comparingInt(Data::getNumTiles));
+        PriorityQueue<Data> allValidBoards = new PriorityQueue<>(Comparator.comparingInt(Data::getNumTiles).reversed());
         Map<Integer, Data> seen = new HashMap<>();
 
         Data solution = null;
@@ -231,20 +263,20 @@ class Puzzle9 extends BaseJ<Data, Long, Long> {
                 solution = board;
             } else {
                 Data filled = fillInGaps(board);
-                filled.getFreeSpots().forEach(freeSpot -> {
-                     getPossibleTiles(filled, freeSpot).forEach(possibleTile -> {
+                Point bestSpot = getBestFreeSpot(filled);
+                if (bestSpot != null) {
+                    getPossibleTiles(filled, bestSpot).forEach(possibleTile -> {
                         Data newBoard = fillInGaps(filled.copy().add(possibleTile));
+
                         int key = newBoard.toString().hashCode();
                         if (!seen.containsKey(key)) {
                             seen.put(key, newBoard);
                             if (newBoard.isValid()) {
                                 allValidBoards.add(newBoard);
-                            } else {
-                                System.out.println("Filtered a board");
                             }
                         }
-                     });
-                });
+                    });
+                }
             }
         }
         return solution == null ? 0 : solution.computeCost();
@@ -299,7 +331,7 @@ class Puzzle9 extends BaseJ<Data, Long, Long> {
     private boolean tileIsLegal(Data data, Tile tile) {
         Point pos = tile.pos();
         TileType type = tile.tileType();
-        if (type == TileType.OBSTRUCTION) {
+        if (tile.isObstruction()) {
             return false;
         }
 
@@ -350,5 +382,25 @@ class Puzzle9 extends BaseJ<Data, Long, Long> {
         boolean inBounds = data.inBounds(pos);
         Tile tile = data.getTile(pos);
         return !inBounds || (tile != null && !isOpenPredicate.test(tile.tileType()));
+    }
+
+    private Point getBestFreeSpot(Data data) {
+        Point bestSpot = null;
+        int fewestOptions = Integer.MAX_VALUE;
+
+        for (Point spot : data.getFreeSpots()) {
+            int options = getPossibleTiles(data, spot).size();
+
+            if (options == 0) {
+                return null;
+            }
+
+            if (options < fewestOptions) {
+                bestSpot = spot;
+                fewestOptions = options;
+            }
+        }
+
+        return bestSpot;
     }
 }
