@@ -69,25 +69,48 @@ class Path {
     }
 }
 
-record MultiPath(List<Path> paths) {
-    public static MultiPath fromPoints(List<Point> points) {
-        return new MultiPath(points.stream().map(Path::new).toList());
-    }
-    public static MultiPath from(MultiPath other, MultiPoint pt) {
-        List<Path> paths = new ArrayList<>();
-        for (int i = 0; i < other.paths().size(); ++i) {
-            Path otherPath = other.paths.get(i);
-            Point newPt = pt.points().get(i);
-            paths.add(new Path(otherPath, newPt));
+record SearchState(MultiPoint positions, int steps) {}
+
+// dist[row][col] is the fewest steps from that tile to the goal shelter in its compartment.
+// The shelter itself is 0. Each open step away adds 1. Crystals stay -1.
+class GoalDistance {
+    private final int[][] dist;
+
+    public GoalDistance(Region region, MultiPoint goal) {
+        dist = new int[region.numRows()][region.numCols()];
+        for (int[] row : dist) {
+            Arrays.fill(row, -1);
         }
-        return new MultiPath(paths);
+
+        ArrayDeque<Point> queue = new ArrayDeque<>();
+        for (Point pt : goal.points()) {
+            dist[pt.row()][pt.col()] = 0;
+            queue.add(pt);
+        }
+
+        while (!queue.isEmpty()) {
+            Point pt = queue.remove();
+            for (Point neighbor : pt.neighbors()) {
+                CellType cell = region.cell(neighbor);
+                if (cell != null && cell != CellType.CRYSTAL && at(neighbor) < 0) {
+                    dist[neighbor.row()][neighbor.col()] = at(pt) + 1;
+                    queue.add(neighbor);
+                }
+            }
+        }
     }
 
-    public MultiPoint getEnds() {
-        return MultiPoint.fromPoints(paths.stream().map(Path::getEnd).toList());
+    public int at(Point pt) {
+        return dist[pt.row()][pt.col()];
     }
 
-    public int size() { return paths.get(0).size(); }
+    public int farthest(MultiPoint positions) {
+        return positions.points().stream().map(this::at).reduce(Integer::max).orElse(0);
+    }
+
+    public int spread(MultiPoint positions) {
+        return positions.points().stream().map(this::at).reduce(Integer::sum).orElse(0);
+    }
 }
 
 class Region {
@@ -149,7 +172,7 @@ class Puzzle10 extends BaseJ<Data, Long, Long> {
             Long solution1 = puz.solvePuzzle("inputs.txt", new Data());
             System.out.println("Solution1: " + solution1);
 
-            Long solution2 = puz.solvePuzzle2("inputsTest.txt", new Data());
+            Long solution2 = puz.solvePuzzle2("inputs.txt", new Data());
             System.out.println("Solution2: " + solution2);
         } catch (Throwable e) {
             //noinspection CallToPrintStackTrace
@@ -219,110 +242,60 @@ class Puzzle10 extends BaseJ<Data, Long, Long> {
         List<Point> robotPositions = region.getRobotPositions();
         final MultiPoint goal =
             new MultiPoint(robotPositions.stream().map(pt -> solveForRobot(region, pt).getEnd()).toList());
+        GoalDistance dist = new GoalDistance(region, goal);
+        MultiPoint start = MultiPoint.fromPoints(robotPositions);
 
-        Set<MultiPoint> seen = new HashSet<>();
+        Map<MultiPoint, Integer> best = new HashMap<>();
+        best.put(start, 0);
 
-        PriorityQueue<MultiPath> paths = new PriorityQueue<>(closestBestPath(goal));
-        paths.add(MultiPath.fromPoints(robotPositions));
+        PriorityQueue<SearchState> paths = new PriorityQueue<>(closestBestState(dist));
+        paths.add(new SearchState(start, 0));
 
-        MultiPath solution = null;
-
+        Integer solution = null;
         while (!paths.isEmpty()) {
-            MultiPath top = paths.remove();
-            MultiPoint robotPos = top.getEnds();
-            if (robotPos.equals(goal)) {
-                solution = top;
+            SearchState top = paths.remove();
+            if (top.steps() > best.getOrDefault(top.positions(), Integer.MAX_VALUE)) {
+                continue;
+            }
+            if (top.positions().equals(goal)) {
+                solution = top.steps();
                 break;
             }
 
-            final var thePaths = paths;
+            int nextSteps = top.steps() + 1;
             Stream.of(
-                    getNeighbors(region, robotPos, Point::left),
-                    getNeighbors(region, robotPos, Point::right),
-                    getNeighbors(region, robotPos, Point::above),
-                    getNeighbors(region, robotPos, Point::below)
+                    getNeighbors(region, top.positions(), Point::left),
+                    getNeighbors(region, top.positions(), Point::right),
+                    getNeighbors(region, top.positions(), Point::above),
+                    getNeighbors(region, top.positions(), Point::below)
                 )
-                .filter(pt -> !seen.contains(pt))
+                .filter(pt -> nextSteps < best.getOrDefault(pt, Integer.MAX_VALUE))
                 .forEach(pt -> {
-                    thePaths.add(MultiPath.from(top, pt));
-                    seen.add(pt);
+                    best.put(pt, nextSteps);
+                    paths.add(new SearchState(pt, nextSteps));
                 });
-
-            paths = prunePossiblePaths(paths, goal);
-
-            //final var thePaths = paths;
-//            MultiPoint bestNextPoint = getBestNextPoint(region, robotPos, seen);
-//            if (bestNextPoint != null) {
-//                paths.add(MultiPath.from(top, bestNextPoint));
-//                seen.add(bestNextPoint);
-//            }
-            //paths = prunePossiblePaths(paths, goal);
         }
-        int ret = solution == null ? 0 : solution.size() - 1;
+        int ret = solution == null ? 0 : solution;
         System.out.println("Solution for region: " + ret);
         return ret;
     }
 
-    private MultiPoint getBestNextPoint(Region region, MultiPoint robotPos, Set<MultiPoint> seen) {
-        MultiPoint left = getNeighbors(region, robotPos, Point::left);
-        MultiPoint right = getNeighbors(region, robotPos, Point::right);
-        MultiPoint above = getNeighbors(region, robotPos, Point::above);
-        MultiPoint below = getNeighbors(region, robotPos, Point::below);
-
-        return Stream.of(left, right, above, below)
-            .min((pt1, pt2) -> Integer.compare(howManyMoved(pt1, robotPos), howManyMoved(pt2, robotPos)))
-            .orElseThrow();
-    }
-
-    // How many points actually moved
-    private int howManyMoved(MultiPoint other, MultiPoint robotPos) {
-        int moved = 0;
-        for (int i = 0; i < other.points().size(); ++i) {
-            if (!other.points().get(i).equals(robotPos.points().get(i))) {
-                moved++;
+    private Comparator<SearchState> closestBestState(GoalDistance dist) {
+        return (state1, state2) -> {
+            int farthest1 = dist.farthest(state1.positions());
+            int farthest2 = dist.farthest(state2.positions());
+            int cmp = Integer.compare(state1.steps() + farthest1, state2.steps() + farthest2);
+            if (cmp == 0 && state1.positions().points().size() >= 4) {
+                cmp = Integer.compare(
+                    dist.spread(state1.positions()),
+                    dist.spread(state2.positions())
+                );
             }
-        }
-        return moved;
-    }
-
-    private PriorityQueue<MultiPath> prunePossiblePaths(PriorityQueue<MultiPath> paths, MultiPoint goal) {
-        // don't hold more than 500,000 paths... unlikely we will find anything there
-        final int THRESHOLD = 500000;
-        if (paths.size() > THRESHOLD) {
-            PriorityQueue<MultiPath> newPaths = new PriorityQueue<>(closestBestPath(goal));
-            for (int i = 0; i < THRESHOLD / 2; ++i) {
-                newPaths.add(paths.remove());
+            if (cmp == 0) {
+                cmp = Integer.compare(state1.steps(), state2.steps());
             }
-            System.out.println("Pruned paths");
-            return newPaths;
-        }
-        return paths;
-    }
-
-    private Comparator<MultiPath> closestBestPath(MultiPoint solution) {
-        return (multiPath1, multiPath2) -> {
-            int cmp = Integer.compare(multiPath1.size(), multiPath2.size());
-// the computation of distance may not help with the scaling
-//            if (cmp == 0) {
-//                cmp = Integer.compare(
-//                    overallDistance(multiPath1.getEnds(), solution),
-//                    overallDistance(multiPath2.getEnds(), solution)
-//                );
-//            }
             return cmp;
         };
-    }
-
-    private int overallDistance(MultiPoint point1, MultiPoint point2) {
-        int distance = 0;
-        for (int i = 0; i < point1.points().size(); ++i) {
-            distance += manhattanDistance(point1.points().get(i), point2.points().get(i));
-        }
-        return distance;
-    }
-
-    private int manhattanDistance(Point pt1, Point pt2) {
-        return Math.abs(pt1.col() - pt2.col()) + Math.abs(pt1.row() - pt2.row());
     }
 
     private MultiPoint getNeighbors(Region region, MultiPoint triPoint, Function<Point, Point> dirFunc) {
