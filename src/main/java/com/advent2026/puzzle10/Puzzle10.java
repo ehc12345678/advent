@@ -149,7 +149,7 @@ class Puzzle10 extends BaseJ<Data, Long, Long> {
             Long solution1 = puz.solvePuzzle("inputs.txt", new Data());
             System.out.println("Solution1: " + solution1);
 
-            Long solution2 = puz.solvePuzzle2("inputs.txt", new Data());
+            Long solution2 = puz.solvePuzzle2("inputsTest.txt", new Data());
             System.out.println("Solution2: " + solution2);
         } catch (Throwable e) {
             //noinspection CallToPrintStackTrace
@@ -237,11 +237,11 @@ class Puzzle10 extends BaseJ<Data, Long, Long> {
 
             final var thePaths = paths;
             Stream.of(
-                getNeighbors(region, robotPos, Point::left),
-                getNeighbors(region, robotPos, Point::right),
-                getNeighbors(region, robotPos, Point::above),
-                getNeighbors(region, robotPos, Point::below)
-            )
+                    getNeighbors(region, robotPos, Point::left),
+                    getNeighbors(region, robotPos, Point::right),
+                    getNeighbors(region, robotPos, Point::above),
+                    getNeighbors(region, robotPos, Point::below)
+                )
                 .filter(pt -> !seen.contains(pt))
                 .forEach(pt -> {
                     thePaths.add(MultiPath.from(top, pt));
@@ -249,8 +249,40 @@ class Puzzle10 extends BaseJ<Data, Long, Long> {
                 });
 
             paths = prunePossiblePaths(paths, goal);
+
+            //final var thePaths = paths;
+//            MultiPoint bestNextPoint = getBestNextPoint(region, robotPos, seen);
+//            if (bestNextPoint != null) {
+//                paths.add(MultiPath.from(top, bestNextPoint));
+//                seen.add(bestNextPoint);
+//            }
+            //paths = prunePossiblePaths(paths, goal);
         }
-        return solution == null ? 0 : solution.size() - 1;
+        int ret = solution == null ? 0 : solution.size() - 1;
+        System.out.println("Solution for region: " + ret);
+        return ret;
+    }
+
+    private MultiPoint getBestNextPoint(Region region, MultiPoint robotPos, Set<MultiPoint> seen) {
+        MultiPoint left = getNeighbors(region, robotPos, Point::left);
+        MultiPoint right = getNeighbors(region, robotPos, Point::right);
+        MultiPoint above = getNeighbors(region, robotPos, Point::above);
+        MultiPoint below = getNeighbors(region, robotPos, Point::below);
+
+        return Stream.of(left, right, above, below)
+            .min((pt1, pt2) -> Integer.compare(howManyMoved(pt1, robotPos), howManyMoved(pt2, robotPos)))
+            .orElseThrow();
+    }
+
+    // How many points actually moved
+    private int howManyMoved(MultiPoint other, MultiPoint robotPos) {
+        int moved = 0;
+        for (int i = 0; i < other.points().size(); ++i) {
+            if (!other.points().get(i).equals(robotPos.points().get(i))) {
+                moved++;
+            }
+        }
+        return moved;
     }
 
     private PriorityQueue<MultiPath> prunePossiblePaths(PriorityQueue<MultiPath> paths, MultiPoint goal) {
@@ -261,6 +293,7 @@ class Puzzle10 extends BaseJ<Data, Long, Long> {
             for (int i = 0; i < THRESHOLD / 2; ++i) {
                 newPaths.add(paths.remove());
             }
+            System.out.println("Pruned paths");
             return newPaths;
         }
         return paths;
@@ -269,12 +302,13 @@ class Puzzle10 extends BaseJ<Data, Long, Long> {
     private Comparator<MultiPath> closestBestPath(MultiPoint solution) {
         return (multiPath1, multiPath2) -> {
             int cmp = Integer.compare(multiPath1.size(), multiPath2.size());
-            if (cmp == 0) {
-                cmp = Integer.compare(
-                    overallDistance(multiPath1.getEnds(), solution),
-                    overallDistance(multiPath2.getEnds(), solution)
-                );
-            }
+// the computation of distance may not help with the scaling
+//            if (cmp == 0) {
+//                cmp = Integer.compare(
+//                    overallDistance(multiPath1.getEnds(), solution),
+//                    overallDistance(multiPath2.getEnds(), solution)
+//                );
+//            }
             return cmp;
         };
     }
@@ -290,7 +324,6 @@ class Puzzle10 extends BaseJ<Data, Long, Long> {
     private int manhattanDistance(Point pt1, Point pt2) {
         return Math.abs(pt1.col() - pt2.col()) + Math.abs(pt1.row() - pt2.row());
     }
-
 
     private MultiPoint getNeighbors(Region region, MultiPoint triPoint, Function<Point, Point> dirFunc) {
         return new MultiPoint(triPoint.points().stream().map(pt -> tryToGo(region, pt, dirFunc)).toList());
