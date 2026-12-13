@@ -2,7 +2,6 @@ package com.advent2026.puzzle7;
 
 import com.advent2026.base.BaseJ;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.regex.Matcher;
@@ -38,12 +37,25 @@ class Data {
     public void add(String name, CalculatePoint value) {
         labeledPoints.put(name, value);
     }
+
     public CalculatePoint lookup(String name) {
         return labeledPoints.get(name);
     }
 
+    public Flippable lookupFlippable(String name) {
+        CalculatePoint calc = lookup(name);
+        if (calc instanceof Flippable f) {
+            return f;
+        }
+        return null;
+    }
+
     public Point solve(String name) {
         solved.putIfAbsent(name, lookup(name).calculate());
+        return getSolution(name);
+    }
+
+    public Point getSolution(String name) {
         return solved.get(name);
     }
 
@@ -59,25 +71,6 @@ class Data {
         return new BetweenCalculation(label, from, to);
     }
 
-    protected CalculatePoint createFromKnownLabels(String inExpr, String label) {
-        CalculatePoint referredBy = getReferredBy(inExpr, label);
-        if (referredBy instanceof Flippable f) {
-            return f.createInverseFor(label);
-        }
-        return null;
-    }
-
-    @Nullable
-    public CalculatePoint getReferredBy(String inExpr, String label) {
-        return labeledPoints.values().stream().filter(calc -> {
-            if (calc instanceof Flippable f) {
-                return f.getLabels().contains(label) && !f.getExpressionLabel().equals(inExpr);
-            }
-            return false;
-        }).findFirst().orElse(null);
-    }
-
-    protected Set<String> getLabels() { return labeledPoints.keySet(); }
     protected Collection<CalculatePoint> getCalcs() { return labeledPoints.values(); }
 
     class DeltaCalculation implements CalculatePoint, Flippable {
@@ -239,6 +232,8 @@ class Puzzle7 extends BaseJ<Data, Point, Point> {
     }
 
     private void fillInUnknowns(Data data) {
+        Set<String> seen = new HashSet<>();
+
         Set<String> unknowns = new HashSet<>();
         data.getCalcs().forEach(calc -> {
             if (calc instanceof Flippable f) {
@@ -257,10 +252,25 @@ class Puzzle7 extends BaseJ<Data, Point, Point> {
                 String fromLabel = compoundLabel.substring(0, compoundLabel.indexOf("."));
                 String subLabel = compoundLabel.substring(fromLabel.length() + 1);
 
-                CalculatePoint flip = data.createFromKnownLabels(fromLabel, subLabel);
-                if (flip != null) {
-                    data.add(subLabel, flip);
-                    unknowns.remove(compoundLabel);
+                List<CalculatePoint> containsLabel = data.getCalcs().stream().filter(calc -> {
+                    if (calc instanceof Flippable f1) {
+                        return f1.getLabels().contains(subLabel);
+                    }
+                    return false;
+                }).toList();
+
+                if (containsLabel.isEmpty()) {
+                    System.out.println("No more information for " + subLabel);
+                } else {
+                    containsLabel.forEach(calc -> {
+                        if (calc instanceof Flippable f1) {
+                            if (f1.getLabels().contains(subLabel) && !f1.getExpressionLabel().equals(fromLabel)) {
+                                CalculatePoint flip = f1.createInverseFor(subLabel);
+                                data.add(subLabel, flip);
+                                unknowns.remove(compoundLabel);
+                            }
+                        }
+                    });
                 }
             });
             lastCount = unknowns.size();
