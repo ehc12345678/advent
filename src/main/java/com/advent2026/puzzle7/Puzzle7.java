@@ -1,290 +1,26 @@
 package com.advent2026.puzzle7;
 
 import com.advent2026.base.BaseJ;
-import org.jetbrains.annotations.NotNull;
 
+import java.math.BigInteger;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
-record Point(int x, int y) {
-    public Point plus(int dx, int dy) { return new Point(x + dx, y + dy); }
-    public Point subtract(int dx, int dy) { return new Point(x - dx, y - dy); }
-    public Point subtract(Point other) { return subtract(other.x(), other.y()); }
-
-    @NotNull
-    @Override
-    public String toString() {
-        return "%d,%d".formatted(x, y);
-    }
-}
-
-@FunctionalInterface
-interface CalculatePoint {
-    Point calculate();
-}
-
-abstract class Equation implements CalculatePoint {
-    String label;
-    boolean isSolved = false;
-
-    public Equation(String label) {
-        this.label = label;
-    }
-
-    public String getExpressionLabel() {
-        return label;
-    }
-
-    abstract Set<String> allLabels();
-    abstract Equation createInverseFor(String from);
-}
+record Equation(Map<String, Integer> coefficients, int rhsX, int rhsY) {}
+record Point(int x, int y) {}
 
 class Data {
-    private final Map<String, List<Equation>> equations = new HashMap<>();
-    private final Map<String, Point> solved = new HashMap<>();
+    List<Equation> equations = new ArrayList<>();
+    Set<String> vars = new LinkedHashSet<>();
 
-    public void add(String name, Equation equation) {
-        equations.putIfAbsent(name, new ArrayList<>());
-        equations.get(name).add(equation);
+    public void add(Equation value) {
+        equations.add(value);
     }
 
-    public List<Equation> lookup(String name) {
-        return equations.get(name);
-    }
-
-    public Point solve(String name) {
-        if (isSolved(name)) {
-            return getSolution(name);
-        }
-
-        List<Equation> eqs = lookup(name);
-        if (eqs != null) {
-            for (Equation eq : eqs) {
-                boolean ready = eq.allLabels().stream()
-                    .filter(lbl -> !lbl.equals(name))
-                    .allMatch(this::isSolved);
-
-                if (ready) {
-                    recordSolution(name, eq.calculate());
-                    return getSolution(name);
-                }
-            }
-        }
-        return null;
-    }
-    
-    public void recordSolution(String name, Point point) {
-        solved.putIfAbsent(name, point);
-    }
-
-    public boolean isSolved(String name) {
-        return getSolution(name) != null;
-    }
-
-    public Point getSolution(String name) {
-        return solved.get(name);
-    }
-
-    protected Equation locationAt(String label, Point point) {
-        return new PointAt(label, point);
-    }
-
-    protected Equation delta(String label, Point delta, String reference) {
-        return new DeltaCalculation(label, delta, reference);
-    }
-
-    protected Equation between(String label, String from, String to) {
-        return new BetweenCalculation(label, from, to);
-    }
-
-    protected Collection<Equation> getEquations() {
-        return equations.values().stream()
-            .flatMap(List::stream)
-            .toList();
-    }
-
-    protected boolean consolidateSameBetweens() {
-        boolean changed = false;
-        List<BetweenCalculation> betweens = getEquations().stream()
-            .filter(BetweenCalculation.class::isInstance)
-            .map(BetweenCalculation.class::cast)
-            .toList();
-
-        for (BetweenCalculation b1 : betweens) {
-            for (BetweenCalculation b2 : betweens) {
-                if (b1 == b2) continue;
-
-                // Case 1: Same endpoints -> same midpoint (e.g., X and NBG both between GWSP and NGNWH)
-                if (Set.of(b1.from, b1.to).equals(Set.of(b2.from, b2.to))) {
-                    if (!isSolved(b1.label) && isSolved(b2.label)) {
-                        System.out.println("Transferring solved to other between" + b1.label);
-                        recordSolution(b1.label, getSolution(b2.label));
-                        changed = true;
-                    }
-                }
-
-                // Case 2: Same midpoint + 1 shared endpoint -> other endpoints are equal (e.g., PQK between NRCH & PTS/QSH)
-                if (b1.label.equals(b2.label)) {
-                    String shared = (b1.from.equals(b2.from) || b1.from.equals(b2.to)) ? b1.from
-                        : (b1.to.equals(b2.from) || b1.to.equals(b2.to)) ? b1.to : null;
-                    if (shared != null) {
-                        String other1 = b1.from.equals(shared) ? b1.to : b1.from;
-                        String other2 = b2.from.equals(shared) ? b2.to : b2.from;
-                        if (!isSolved(other1) && isSolved(other2)) {
-                            System.out.println("Transferring solved to other between" + other1);
-                            recordSolution(other1, getSolution(other2));
-                            changed = true;
-                        }
-                    }
-                }
-            }
-        }
-        return changed;
-    }
-
-    protected boolean consolidateSameDeltas() {
-        boolean changed = false;
-        List<DeltaCalculation> deltas = getEquations().stream()
-            .filter(DeltaCalculation.class::isInstance)
-            .map(DeltaCalculation.class::cast)
-            .toList();
-
-        for (DeltaCalculation d1 : deltas) {
-            for (DeltaCalculation d2 : deltas) {
-                if (d1 == d2 || !d1.delta.equals(d2.delta)) continue;
-
-                // Case 1: Same delta + same reference -> targets are equal
-                if (d1.reference.equals(d2.reference)) {
-                    if (!isSolved(d1.label) && isSolved(d2.label)) {
-                        System.out.println("Transferring solved to other delta" + d1.label);
-                        recordSolution(d1.label, getSolution(d2.label));
-                        changed = true;
-                    }
-                }
-
-                // Case 2: Same delta + same target -> references are equal (e.g., RTDM is -217,-170 from FDSR/NBG)
-                if (d1.label.equals(d2.label)) {
-                    if (!isSolved(d1.reference) && isSolved(d2.reference)) {
-                        System.out.println("Transferring solved to other delta" + d1.reference);
-                        recordSolution(d1.reference, getSolution(d2.reference));
-                        changed = true;
-                    }
-                }
-            }
-        }
-        return changed;
-    }
-
-    static class PointAt extends Equation {
-        private final Point atPoint;
-
-        public PointAt(String label, Point atPoint) {
-            super(label);
-            this.atPoint = atPoint;
-            isSolved = true;
-        }
-
-        @Override
-        Set<String> allLabels() {
-            return Set.of();
-        }
-
-        @Override
-        Equation createInverseFor(String from) {
-            return null;
-        }
-
-        @Override
-        public Point calculate() {
-            return atPoint;
-        }
-
-        @Override
-        public String toString() {
-            return "%s is at %d,%d".formatted(label, atPoint.x(), atPoint.y());
-        }
-    }
-
-    class DeltaCalculation extends Equation {
-        Point delta;
-        String reference;
-
-        public DeltaCalculation(String label, Point delta, String reference) {
-            super(label);
-            this.delta = delta;
-            this.reference = reference;
-        }
-
-        @Override
-        public Point calculate() {
-            // answer = reference + delta
-            return solve(reference).plus(delta.x(), delta.y());
-        }
-
-        @Override
-        Set<String> allLabels() {
-            return Set.of(reference, label);
-        }
-
-        public Equation createInverseFor(String from) {
-            // reference = answer - delta
-            System.out.printf("%s is delta from %s%n", from, label);
-            return new DeltaCalculation(from, new Point(-delta.x(), -delta.y()), label);
-        }
-
-        @Override
-        public String toString() {
-            return "%s is %s,%s from %s%n".formatted(label, delta.x(), delta.y(), reference);
-        }
-    }
-
-    class BetweenCalculation extends Equation {
-        private final String from;
-        private final String to;
-
-        public BetweenCalculation(String label, String from, String to) {
-            super(label);
-            this.from = from;
-            this.to = to;
-        }
-
-        @Override
-        public Point calculate() {
-            Point pos1 = solve(from);
-            Point pos2 = solve(to);
-            int deltaX = (pos2.x() - pos1.x()) / 2;
-            int deltaY = (pos2.y() - pos1.y()) / 2;
-
-            // answer = pos1 + (pos2 - pos1) / 2
-            return pos1.plus(deltaX, deltaY);
-        }
-
-        @Override
-        Set<String> allLabels() {
-            return Set.of(label, from, to);
-        }
-
-        public Equation createInverseFor(String other) {
-            String deltaReference = other.equals(from) ? to : from;
-            System.out.printf("%s is invbetween %s and %s%n", other, label, deltaReference);
-            Point midPoint = solve(label);
-            Point pt2 = solve(deltaReference);
-            Point delta = midPoint.subtract(pt2);
-
-            return
-                new DeltaCalculation(
-                    other,
-                    new Point(delta.x() * 2, delta.y() * 2),
-                    deltaReference
-                );
-        }
-
-        @Override
-        public String toString() {
-            return "%s is between %s and %s".formatted(label, from, to);
-        }
+    public Stream<Equation> stream() {
+        return equations.stream();
     }
 }
 
@@ -292,7 +28,7 @@ class Puzzle7 extends BaseJ<Data, Point, Point> {
     public static void main(String[] args) {
         try {
             Puzzle7 puz = new Puzzle7();
-            Point solution1 = puz.solvePuzzle("inputsTest.txt", new Data());
+            Point solution1 = puz.solvePuzzle("inputs.txt", new Data());
             System.out.println("Solution1: " + solution1);
 
             Point solution2 = puz.solvePuzzle2("inputs.txt", new Data());
@@ -314,74 +50,147 @@ class Puzzle7 extends BaseJ<Data, Point, Point> {
             String label = isAtMatcher.group(1);
             int x = Integer.parseInt(isAtMatcher.group(2));
             int y = Integer.parseInt(isAtMatcher.group(3));
-            Point point = new Point(x, y);
-            data.add(label, data.locationAt(label, point));
-            data.recordSolution(label, point);
+
+            data.vars.add(label);
+            data.equations.add(new Equation(Map.of(label, 1), x, y));
         }
-        
+
         Matcher deltaMatcher = Pattern.compile(deltaRegex).matcher(line);
         if (deltaMatcher.find()) {
             String label = deltaMatcher.group(1);
             int deltaX = Integer.parseInt(deltaMatcher.group(2));
             int deltaY = Integer.parseInt(deltaMatcher.group(3));
             String from = deltaMatcher.group(4);
-            data.add(label, data.delta(label, new Point(deltaX, deltaY), from));
+
+            data.vars.addAll(List.of(label, from));
+            data.equations.add(new Equation(Map.of(label, 1, from, -1), deltaX, deltaY));
         }
 
         Matcher betweenMatcher = Pattern.compile(betweenRegex).matcher(line);
         if (betweenMatcher.find()) {
-            String label = betweenMatcher.group(1);
+            String mid = betweenMatcher.group(1);
             String refA = betweenMatcher.group(2);
             String refB= betweenMatcher.group(3);
-            data.add(label, data.between(label, refA, refB));
+
+            data.vars.addAll(List.of(mid, refA, refB));
+            Map<String, Integer> map = new HashMap<>();
+            map.put(mid, 2);
+            map.merge(refA, -1, Integer::sum);
+            map.merge(refB, -1, Integer::sum);
+            data.equations.add(new Equation(map, 0, 0));
         }
     }
 
     @Override
     protected Point computeSolution(Data data) {
-        fillInUnknowns(data);
-        return data.solve("SHOVEL");
+        return solve(data, "SHOVEL");
     }
 
     @Override
     protected Point computeSolution2(Data data) {
-        fillInUnknowns(data);
-        return data.solve("X");
+        return solve(data, "X");
     }
 
-    private void fillInUnknowns(Data data) {
-        boolean progress = true;
-        while (progress) {
-            progress = false;
+    /**
+     * Solves a system of simultaneous linear equations using fraction-free Gauss-Jordan elimination
+     * (reducing the augmented matrix to Reduced Row Echelon Form without division).
+     *
+     * @see <a href="https://en.wikipedia.org/wiki/Gaussian_elimination">Gaussian / Gauss-Jordan Elimination (Wikipedia)</a>
+     * @see <a href="https://en.wikipedia.org/wiki/Bareiss_algorithm">Fraction-Free Integer Elimination / Bareiss Algorithm (Wikipedia)</a>
+     */
+    private Point solve(Data data, String target) {
+        List<String> varList = new ArrayList<>(data.vars);
+        Map<String, Integer> colOf = new HashMap<>();
 
-            // Copy list to avoid ConcurrentModificationException when adding inverses
-            for (Equation equation : new ArrayList<>(data.getEquations())) {
-                Set<String> all = equation.allLabels();
+        // This is the map of variable = [col, col, col]
+        for (int i = 0; i < varList.size(); i++) {
+            colOf.put(varList.get(i), i);
+        }
 
-                // 1. Try forward evaluation if all inputs except the target label are solved
-                String target = equation.getExpressionLabel();
-                if (!data.isSolved(target) && data.solve(target) != null) {
-                    progress = true;
-                    continue;
+        // Start out with a big matrix full of zeros
+        int nVars = varList.size();
+        int nEqs = data.equations.size();
+        BigInteger[][] mat = new BigInteger[nEqs][nVars + 2];
+        for (BigInteger[] row : mat) {
+            Arrays.fill(row, BigInteger.ZERO);
+        }
+
+        // then we go through the equation coefficients and if that equation references a variable, we put a non-zero
+        // number in that column of the matrix.  The order of the equations in the matrix is not important, so
+        // we just keep the order they came in.  Since we need to solve for both x and y, those are each their own
+        // columns in the matrix
+        for (int r = 0; r < nEqs; r++) {
+            Equation eq = data.equations.get(r);
+            for (var entry : eq.coefficients().entrySet()) {
+                mat[r][colOf.get(entry.getKey())] = BigInteger.valueOf(entry.getValue());
+            }
+            mat[r][nVars] = BigInteger.valueOf(eq.rhsX());
+            mat[r][nVars + 1] = BigInteger.valueOf(eq.rhsY());
+        }
+
+        // Fraction-free Gauss-Jordan Elimination:
+        // Walk through each variable (column) one by one and pick a single equation (the "pivot" row)
+        // to represent it. Then use that pivot equation to cancel this variable out of all other rows.
+        int pivotRow = 0;
+        for (int col = 0; col < nVars && pivotRow < nEqs; col++) {
+            // 1. Find an unused equation (at or below pivotRow) that actually uses this variable
+            int pivot = -1;
+            for (int r = pivotRow; r < nEqs; r++) {
+                if (!mat[r][col].equals(BigInteger.ZERO)) {
+                    pivot = r;
+                    break;
                 }
+            }
+            // If no remaining equation mentions this variable, it's unconstrained (a "free" variable,
+            // like GWSP or NGNWH). Skip it and move on to the next variable.
+            if (pivot == -1) continue;
 
-                // 2. If N-1 labels in the equation are solved, invert for the 1 remaining unknown
-                List<String> unsolved = all.stream()
-                    .filter(lbl -> !data.isSolved(lbl))
-                    .toList();
+            // 2. Swap our chosen equation up into the current pivotRow slot so solved rows stay neatly at the top
+            BigInteger[] tmp = mat[pivotRow];
+            mat[pivotRow] = mat[pivot];
+            mat[pivot] = tmp;
 
-                if (unsolved.size() == 1) {
-                    String left = unsolved.get(0);
-                    Equation inverseFor = equation.createInverseFor(left);
-                    data.add(left, inverseFor);
-                    if (data.solve(left) != null) {
-                        progress = true;
+            BigInteger pVal = mat[pivotRow][col];
+
+            // 3. Eliminate this variable from every other row (both above and below) by cross-multiplying
+            // and subtracting. Doing this without dividing keeps every entry an exact integer.
+            for (int r = 0; r < nEqs; r++) {
+                if (r != pivotRow && !mat[r][col].equals(BigInteger.ZERO)) {
+                    BigInteger rVal = mat[r][col];
+                    for (int c = 0; c < nVars + 2; c++) {
+                        mat[r][c] = mat[r][c].multiply(pVal).subtract(mat[pivotRow][c].multiply(rVal));
+                    }
+                }
+            }
+            pivotRow++;
+        }
+
+        // we look up which column our target is in for the eventual solution
+        Integer targetCol = colOf.get(target);
+        if (targetCol == null) {
+            return null;
+        }
+
+        // Scan the rows for an equation where `target` is the ONLY non-zero variable left
+        // (meaning it reduced to `k * target = rhsX, rhsY`). Divide by `k` to get the exact answer.
+        for (int r = 0; r < nEqs; r++) {
+            if (!mat[r][targetCol].equals(BigInteger.ZERO)) {
+                boolean unique = true;
+                for (int c = 0; c < nVars; c++) {
+                    if (c != targetCol && !mat[r][c].equals(BigInteger.ZERO)) {
+                        unique = false;
+                        break;
                     }
                 }
 
-                progress = progress || data.consolidateSameBetweens();
-                progress = progress || data.consolidateSameDeltas();
+                // the solution lies in the x and y columns of the target
+                if (unique) {
+                    int x = mat[r][nVars].divide(mat[r][targetCol]).intValueExact();
+                    int y = mat[r][nVars + 1].divide(mat[r][targetCol]).intValueExact();
+                    return new Point(x, y);
+                }
             }
         }
+        return null;
     }
 }
